@@ -1,0 +1,37 @@
+# 소스 레지스트리 초기값. 모두 DRAFT로 적재되며 `pfie source test` → `pfie source activate` 로 활성화한다.
+# API 키는 여기 적지 않는다. auth_env 는 키를 담은 환경변수 이름이다.
+sources:
+  - source_id: fss_finlife_deposit
+    adapter: finlife
+    base_url: https://finlife.fss.or.kr/finlifeapi/
+    auth_env: PFIE_FSS_API_KEY
+    refresh_hours: 24
+    kind: SNAPSHOT
+    params: {kind: DEPOSIT, groups: ["020000", "030300"]}
+    note: 금감원 금융상품한눈에 정기예금 (P0)
+  - source_id: fss_finlife_saving
+    adapter: finlife
+    base_url: https://finlife.fss.or.kr/finlifeapi/
+    auth_env: PFIE_FSS_API_KEY
+    refresh_hours: 24
+    kind: SNAPSHOT
+    params: {kind: SAVINGS, groups: ["020000", "030300"]}
+    note: 금감원 금융상품한눈에 적금 (P0)
+  - source_id: bok_ecos
+    adapter: ecos
+    base_url: https://ecos.bok.or.kr/api/
+    auth_env: PFIE_ECOS_API_KEY
+    refresh_hours: 24
+    kind: TIMESERIES
+    params:
+      default_from: "202001"
+      # 통계코드·항목코드는 ECOS 개발가이드에서 확인 후 수정
+      series:
+        - {name: base_rate, stat_code: "722Y001", cycle: M, item_code: "0101000"}
+        - {name: cpi, stat_code: "901Y009", cycle: M, item_code: "0"}
+    note: 한국은행 기준금리·소비자물가 (P0)
+  - source_id: mock
+    adapter: mock
+    base_url: https://example.invalid/
+    kind: SNAPSHOT
+    note: 오프라인 데모/테스트용

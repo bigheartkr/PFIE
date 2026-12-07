@@ -1,0 +1,16 @@
+# PFIE 실행 설정 (기획서 11장). 경로는 저장소 루트 기준 data/ 아래가 기본.
+bind_host: 127.0.0.1
+port: 8765
+emergency_months: 12        # 12~24 (고용 위험에 따라)
+stale_after_days: 7         # 수집일이 이보다 오래되면 추천 제외
+llm_enabled: false          # 외부 AI 기본 비활성
+execution:
+  mode: local
+  trigger: manual           # optional: windows_logon
+  catch_up: true
+  max_days_per_batch: 30
+  timezone: Asia/Seoul
+  daily_budget_krw: 3000
+  monthly_budget_krw: 50000
+  stale_lock_seconds: 300
+  heartbeat_seconds: 30

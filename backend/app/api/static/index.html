@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PFIE</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6e6e73; --line:#e5e5ea; --accent:#2457c5; --warn:#b54708; --bg:#fafafa; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color:var(--fg); background:var(--bg); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); background:#fff; display:flex; gap:24px; align-items:center; }
+  header h1 { font-size:18px; margin:0; }
+  nav button { background:none; border:0; padding:6px 10px; cursor:pointer; color:var(--muted); font-size:15px; }
+  nav button.on { color:var(--accent); font-weight:600; }
+  main { max-width:1100px; margin:0 auto; padding:24px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .tile { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .tile .k { color:var(--muted); font-size:13px; } .tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; background:#fff; margin-top:12px; font-variant-numeric:tabular-nums; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; font-size:14px; }
+  td.n, th.n { text-align:right; }
+  .warn { color:var(--warn); }
+  pre { background:#fff; border:1px solid var(--line); padding:16px; white-space:pre-wrap; border-radius:8px; }
+  label { margin-right:12px; font-size:14px; } input { width:120px; padding:4px; }
+  button.primary { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:6px 14px; cursor:pointer; }
+  section { display:none; } section.on { display:block; }
+</style>
+</head>
+<body>
+<header><h1>PFIE</h1>
+  <nav>
+    <button data-tab="home" class="on">홈</button>
+    <button data-tab="products">금융상품</button>
+    <button data-tab="retire">은퇴 계획</button>
+    <button data-tab="ops">설정·운영</button>
+  </nav>
+</header>
+<main>
+<section id="home" class="on">
+  <div class="tiles" id="tiles"></div>
+  <h3>만기 예정</h3><table id="maturity"></table>
+  <h3>확인 필요</h3><ul id="checks"></ul>
+  <h3>최근 보고서</h3><pre id="report">-</pre>
+</section>
+<section id="products">
+  <div>
+    <label>기간(월) <input id="c-months" value="12"></label>
+    <label>월 납입 <input id="c-monthly" value="500000"></label>
+    <label>일시금 <input id="c-lump" value="0"></label>
+    <button class="primary" id="c-run">비교</button>
+  </div>
+  <table id="compare"></table>
+  <p class="warn">우대조건 미확인 상품은 기본금리 기준입니다. 세율 규칙이 미확인이면 세후 금액을 확정하지 않습니다.</p>
+</section>
+<section id="retire">
+  <div>
+    <label>시나리오 ID <input id="s-id" placeholder="sc_..."></label>
+    <button class="primary" id="s-run">실행</button>
+    <button id="s-stress">스트레스</button>
+  </div>
+  <div id="s-summary"></div>
+  <table id="s-years"></table>
+</section>
+<section id="ops">
+  <button class="primary" id="run-inc">누적 실행(Incremental)</button>
+  <button id="run-quick">Quick</button>
+  <table id="sources"></table>
+  <h3>알림</h3><table id="alerts"></table>
+</section>
+</main>
+<script>
+const krw = v => v == null ? '-' : Number(v).toLocaleString('ko-KR') + '원';
+const api = (p, o) => fetch('/api/v1' + p, o).then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)));
+const post = (p, b) => api(p, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(b||{})});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function table(el, head, rows) {
+  document.getElementById(el).innerHTML = '<tr>' + head.map(h => `<th class="${h[1]||''}">${h[0]}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + r.map((c, i) => `<td class="${head[i][1]||''}">${esc(c)}</td>`).join('') + '</tr>').join('');
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); document.getElementById(b.dataset.tab).classList.add('on');
+});
+async function home() {
+  const p = await api('/portfolio'); const L = p.liquidity;
+  document.getElementById('tiles').innerHTML = [
+    ['즉시 사용 가능', krw(L.immediate_krw)], ['비상금 충족률', Math.round(L.emergency_ratio*100) + '%'],
+    ['비상금 부족', krw(L.emergency_shortfall_krw)], ['신규 투자 가능', krw(L.investable_krw)],
+    ['연금계좌(인출 제한)', krw(L.pension_locked_krw)], ['만기 전 예·적금', krw(L.locked_maturity_krw)]
+  ].map(([k, v]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  table('maturity', [['상품'], ['기관'], ['원금','n'], ['만기일']],
+    p.holdings.filter(h => h.maturity_on).map(h => [h.instrument_id, h.institution, krw(h.principal_krw), h.maturity_on]));
+  document.getElementById('checks').innerHTML = p.protection.flatMap(e => e.warnings).map(w => `<li class="warn">${esc(w)}</li>`).join('') || '<li>없음</li>';
+  api('/reports/latest').then(r => document.getElementById('report').textContent = r.content_md).catch(() => {});
+}
+document.getElementById('c-run').onclick = async () => {
+  const rows = await post('/products/compare', {months:+v('c-months'), monthly_amount:+v('c-monthly'), lump_sum:+v('c-lump')});
+  table('compare', [['상품'], ['기관'], ['적용금리','n'], ['세전이자','n'], ['세후 합계','n'], ['연 IRR','n'], ['비고']],
+    rows.map(r => [r.name, r.institution, (r.applied_rate*100).toFixed(2)+'%', krw(r.gross_interest),
+      r.total_after_tax == null ? '미확정' : krw(r.total_after_tax), r.irr_annual ? (r.irr_annual*100).toFixed(2)+'%' : '-', r.notes.join(' / ')]));
+};
+const v = id => document.getElementById(id).value;
+document.getElementById('s-run').onclick = async () => {
+  const r = await post(`/scenarios/${v('s-id')}/run`); const s = r.summary;
+  document.getElementById('s-summary').innerHTML = `<p>최초 부족월: <b>${s.first_shortfall_ym || '없음'}</b> · 미충당 합계 ${krw(s.total_unfunded)} · 최종 잔액 ${krw(s.end_balance)} · 비상금 유지 ${s.emergency_maintained ? '예' : '아니오'}</p>` +
+    (s.needs_check.length ? `<p class="warn">${s.needs_check.map(esc).join('<br>')}</p>` : '');
+  table('s-years', [['연도'], ['나이','n'], ['소득','n'], ['생활비','n'], ['운용손익','n'], ['연말 잔액','n'], ['실질 잔액','n'], ['주택 순가치','n'], ['미충당','n']],
+    r.years.map(y => [y.year, y.age_end, krw(y.income), krw(y.living), krw(y.investment_return), krw(y.end_balance), krw(y.real_end_balance), krw(y.home_net), krw(y.unfunded)]));
+};
+document.getElementById('s-stress').onclick = async () => {
+  const rows = await post(`/scenarios/${v('s-id')}/stress`);
+  table('s-years', [['물가','n'], ['수익률','n'], ['최초 부족월'], ['미충당 합계','n'], ['최종 잔액','n']],
+    rows.map(x => [(x.inflation*100)+'%', (x.annual_return*100)+'%', x.first_shortfall_ym || '없음', krw(x.total_unfunded), krw(x.end_balance)]));
+};
+async function ops() {
+  const s = await api('/sources');
+  table('sources', [['소스'], ['상태'], ['마지막 성공'], ['최근 결과']],
+    s.map(x => [x.source_id, x.status, x.last_success_at || '-', x.last_run ? x.last_run.status + (x.last_run.error_msg ? ' — ' + x.last_run.error_msg : '') : '-']));
+  const a = await api('/alerts');
+  table('alerts', [['종류'], ['내용'], ['기한']], a.map(x => [x.kind, x.message, x.due_on || '']));
+}
+document.getElementById('run-inc').onclick = () => post('/runs', {mode:'INCREMENTAL'}).then(() => { ops(); home(); });
+document.getElementById('run-quick').onclick = () => post('/runs', {mode:'QUICK'}).then(() => { ops(); home(); });
+home(); ops();
+</script>
+</body>
+</html>
