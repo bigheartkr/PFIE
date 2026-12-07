@@ -23,7 +23,7 @@ from ..services.tax.rules import RuleBook
 from . import lock
 
 MODES = ("QUICK", "INCREMENTAL", "DEEP", "FULL")
-STEPS = ("collect", "detect_changes", "analyze_products", "personal_check", "retirement", "alerts", "report")
+STEPS = ("collect", "collect_web", "detect_changes", "analyze_products", "personal_check", "retirement", "alerts", "report")
 LOCK_NAME = "pfie-run"
 
 
@@ -39,6 +39,7 @@ class RunContext:
     adapter_factory: AdapterFactory = default_adapter_factory
     http_factory: Callable[[set[str]], HttpClient] | None = None
     after_step: Callable[[str], None] | None = None
+    web_engine_factory: Callable | None = None   # (conn, cfg) -> wdce.Engine; tests inject fakes
     owner: str = field(default_factory=lambda: f"pid{os.getpid()}-{uuid.uuid4().hex[:6]}")
 
 
@@ -73,6 +74,24 @@ def step_collect(ctx: RunContext, run: dict, state: dict) -> tuple[str, dict]:
         outs.append(asdict(o))
     status = "SUCCESS" if all(o["status"] == "SUCCESS" for o in outs) else "PARTIAL"
     return status, {"sources": outs, "http_calls": client.calls}
+
+
+def step_collect_web(ctx: RunContext, run: dict, state: dict) -> tuple[str, dict]:
+    """웹 검색·뉴스·정책 소식: WDCE 엔진으로 수집."""
+    if run["mode"] == "QUICK":
+        return "SKIPPED", {"reason": "QUICK: 저장된 정보 사용"}
+    from ..services.collection.web import build_engine, collect_web, load_web_config, purge_expired
+    cfg = load_web_config(ctx.settings.web_sources_path)
+    if cfg is None:
+        return "SKIPPED", {"reason": f"WDCE 소스 설정 없음: {ctx.settings.web_sources_path}"}
+    now = ctx.clock()
+    done = {r["source_name"] for r in ctx.conn.execute(
+        "SELECT source_name FROM web_collect_runs WHERE run_id=? AND status='SUCCESS'", (run["run_id"],))}
+    engine = ctx.web_engine_factory(ctx.conn, cfg) if ctx.web_engine_factory else build_engine(ctx.conn, cfg)
+    outs = [asdict(o) for o in collect_web(ctx.conn, cfg, now=now, run_id=run["run_id"], engine=engine, skip=done)]
+    purged = purge_expired(ctx.conn, now)
+    bad = [o for o in outs if o["status"] in ("FAILED", "POLICY_BLOCKED")]
+    return ("PARTIAL" if bad else "SUCCESS"), {"sources": outs, "purged_expired": purged}
 
 
 def step_detect_changes(ctx, run, state):
@@ -140,7 +159,9 @@ def step_alerts(ctx, run, state):
 def step_report(ctx, run, state):
     now = ctx.clock()
     pc = state.get("personal_check", {})
-    srcs = state.get("collect", {}).get("sources", [])
+    srcs = state.get("collect", {}).get("sources", []) + state.get("collect_web", {}).get("sources", [])
+    from ..services.collection.web import recent_items
+    web = recent_items(ctx.conn, run["started_at"])
     changes = [dict(r) for r in ctx.conn.execute(
         "SELECT c.*, p.name, p.institution, p.source_url FROM product_changes c LEFT JOIN products p USING(product_key)"
         " WHERE c.detected_at>=? ORDER BY c.id", (run["started_at"],))]
@@ -150,13 +171,13 @@ def step_report(ctx, run, state):
     md = build_daily(now=now, liquidity=pc.get("liquidity"), alerts=list_alerts(ctx.conn, undelivered_only=True),
                      source_status=srcs, changes=changes, needs_check=needs,
                      retirement=state.get("retirement", {}).get("scenarios", []),
-                     stale_products=state.get("analyze_products", {}).get("stale_products", 0))
+                     stale_products=state.get("analyze_products", {}).get("stale_products", 0), web_items=web)
     rid = save_report(ctx.conn, run_id=run["run_id"], kind="DAILY", content=md,
                       report_dir=ctx.settings.report_dir, now=now)
     return "SUCCESS", {"report_id": rid}
 
 
-STEP_FUNCS = {"collect": step_collect, "detect_changes": step_detect_changes,
+STEP_FUNCS = {"collect": step_collect, "collect_web": step_collect_web, "detect_changes": step_detect_changes,
               "analyze_products": step_analyze_products, "personal_check": step_personal_check,
               "retirement": step_retirement, "alerts": step_alerts, "report": step_report}
 

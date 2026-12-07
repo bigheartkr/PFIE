@@ -53,13 +53,14 @@ pfie/
   README.md  AGENTS.md  .env.example  pyproject.toml
   config/pfie.yaml                 # 실행 설정(모드, 예산, 시간대, 비상금 개월 수)
   config/tax_rules.seed.yaml       # 세제·보호한도 규칙 초안(DRAFT)
-  config/sources.seed.yaml         # 소스 레지스트리 초기값(비활성)
+  config/sources.seed.yaml         # 공식 API 소스 레지스트리 초기값(비활성)
+  config/web_sources.yaml          # WDCE 웹 검색·수집 소스
   docs/DEVELOPMENT.md              # 본 문서
   backend/
     migrations/0001_init.sql ...
     app/
       core/        config.py db.py money.py security.py clock.py
-      services/collection/   registry.py http.py snapshot.py
+      services/collection/   registry.py http.py snapshot.py web.py(WDCE)
       services/products/     interest.py compare.py manual.py
       services/tax/          rules.py engine.py
       services/ledger/       ledger.py csv_import.py liquidity.py
@@ -202,10 +203,23 @@ r_m = (1 + r_annual)^(1/12) − 1
 * **과거 기간**: 시계열(ECOS)은 커서 이후 누락 구간을 `max_days_per_batch` 단위로 소급, 스냅샷형(finlife)은 최신만 수집하고 미실행 기간을 `coverage.UNRECOVERABLE` 로 표시.
 * **소스 등록 절차**: `pfie source test <id>` (연결 시험 → 표본 파싱 → 건수/시간 출력) → `pfie source activate <id>`. API 키는 환경변수에서만 읽고, 로그·오류 메시지·URL 표시에서 마스킹.
 
+### 6.1 웹 검색·수집 — WDCE 엔진 사용
+
+공식 API(금감원 finlife, ECOS StatisticSearch)를 뺀 **모든 웹 검색·웹 수집은 WDCE 엔진**([bigheartkr/WDCE](https://github.com/bigheartkr/WDCE))으로 한다. PFIE는 웹 수집기를 따로 만들지 않는다.
+
+* 역할 분담: WDCE = 정책 확인 → 수집(RSS·공공 API·크롤러·스크레이퍼·브라우저·AI 웹 검색) → 정책 적용 → 중복 거르기 → `Record(ai_allowed, url_normalized, content_hash, expires_at)`. PFIE = 소스 설정, 저장(`web_items`), 실행 간 중복 확인(`PfieSeenStore`), 보관기간 삭제, 보고서 표시, AI 입력 판단.
+* 설정: `config/web_sources.yaml` (WDCE 형식). 키는 `key_env` 이름만. 약관 미확인은 `읽을거리`(제목·링크만, `ai_allowed=0`). WDCE가 약관 미확인 소스·네이버 검색 API를 거부한다.
+* 기본 소스: 한국은행 보도자료·연합뉴스 경제 RSS, AI 웹 검색(예적금 특판, 세제·연금 제도 변경, 주택연금·예금자보호), 키 등록 후 켜는 ECOS 100대 지표·재정경제부 보도자료.
+* AI 웹 검색은 사용자 PC의 Claude Code 구독 로그인으로 동작한다(API 키 불필요). 없으면 해당 소스만 `FAILED`로 기록되고 실행은 `PARTIAL`.
+* 실행 단계 `collect_web` (QUICK 모드는 건너뜀). 재개 시 이미 성공한 웹 소스는 다시 수집하지 않는다. 결과는 일일 보고서 "금융·제도 소식" 절에 제목·링크·출처·날짜로 표시.
+* AI 요약 입력은 `public_docs_for_ai()` → `ai_allowed=1` 항목만 `PublicDocument`로.
+* 테이블: `web_items`, `web_collect_runs` (`migrations/0002_web_items.sql`).
+* 의존성: `wdce` (Python ≥ 3.12). WDCE에 태그가 없어 커밋으로 고정, 태그가 생기면 태그로 바꾼다.
+
 ## 7. 실행 작업 (기획서 11장)
 
 * **모드**: `QUICK`(저장 데이터로 알림·보고서), `INCREMENTAL`(기본: 커서 이후 수집 + 실패 재시도 + 분석 + 보고서), `DEEP`(선택 상품·시나리오 심층), `FULL`(전체 스냅샷 + 재대사 + 모든 시나리오).
-* **단계**: `collect → detect_changes → analyze_products → personal_check → retirement → alerts → report`.
+* **단계**: `collect → collect_web → detect_changes → analyze_products → personal_check → retirement → alerts → report`.
 * **상태**: `READY → RUNNING → SUCCESS | PARTIAL | FAILED | CANCELLED`. 단계 완료는 트랜잭션으로 `run_steps` 에 기록. 같은 run_id로 재개 시 완료 단계는 건너뜀.
 * **잠금**: `job_lock` 행 + heartbeat(30초). heartbeat가 `stale_lock_seconds`(기본 300) 이상 오래되면 강제 종료로 간주하고 탈취 가능. 이전 RUNNING 실행은 재개 대상.
 * **예산**: `llm_usage` 합계가 일/월 한도(3,000원/50,000원)를 넘으면 AI 단계를 건너뛰고 `budget_exceeded` 기록(결정론 계산은 계속).
@@ -264,6 +278,7 @@ r_m = (1 + r_annual)^(1/12) − 1
 | T05 | `test_t05_retirement.py` | 0% 수익·0% 물가 산술 일치, 물가 2% 예시(2,448만), 조기퇴직, 잔액 부족(음수 수익 금지), 주택매각 5억, 유족, 주택연금 대출잔액 |
 | T06 | `test_t06_runs.py` | 강제 종료 후 재개(완료 단계 재사용, 중복 저장 없음), 404/429/5xx 처리, 30일 이상 미실행 catch-up, 잠금 탈취 |
 | T07 | `test_t07_security_budget.py` | 키 마스킹, 비등록 호스트 차단, LLM 가드, 예산 초과 차단, 백업·복원, ABOF 내보내기에 개인정보 없음 |
+| T01+ | `test_web_wdce.py` | WDCE 연동: 정책 거부(미확인·네이버 API), 읽을거리 발췌 제거, 실행 간 중복, 보관기간 삭제, AI 입력 경계, 실행 단계·보고서 |
 | T08 | 수동 | 30일 실사용 — 자동화 대상 아님 |
 
 ## 13. 사용자 확인이 필요한 값 (코드가 추정하지 않음)

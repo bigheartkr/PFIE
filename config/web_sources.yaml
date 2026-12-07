@@ -1,0 +1,63 @@
+# PFIE 웹 검색·수집 소스 (WDCE 엔진 설정 형식: https://github.com/bigheartkr/WDCE)
+# - WDCE는 수집만 하고, 저장·보관기간 삭제·AI 입력 판단은 PFIE가 한다.
+# - 키 값은 쓰지 않는다. key_env 에 환경 변수 이름만 둔다.
+# - 약관 미확인 소스는 '읽을거리'(제목·링크만, AI 입력 제외)로 둔다. RSS 주소는 추측하지 않고 확인된 것만 넣는다.
+# - 정책 내용은 WDCE 예시(2026-12-01~02 확인)를 따른다. 새 소스를 넣을 때 약관을 다시 확인한다.
+
+policies:
+  공공누리1:
+    ai_processing_allowed: true
+    store_excerpt: true
+    max_excerpt_chars: 4000
+    retention_days: 365
+    reuse_terms: "공공누리 제1유형(출처표시) → AI 분석 허용, 보고서에 출처 표시"
+    terms_checked_at: "2026-12-01"
+  ECOS공공통계:
+    ai_processing_allowed: true
+    store_excerpt: true
+    max_excerpt_chars: 4000
+    retention_days: 365
+    reuse_terms: "한국은행 ECOS Open API 공공 통계, 출처(한국은행 ECOS) 표시 → AI 분석 허용"
+    terms_checked_at: "2026-12-01"
+  읽을거리:
+    ai_processing_allowed: false
+    store_excerpt: false
+    retention_days: 30
+    reuse_terms: "약관 미확인 또는 AI 입력 금지 → 제목·링크만"
+
+sources:
+  # 공공 API (키 필요: 키를 넣은 뒤 enabled: true)
+  - name: 한국은행 100대 통계지표
+    type: public_api
+    provider: ecos_keystat
+    key_env: PFIE_ECOS_API_KEY
+    policy: ECOS공공통계
+    enabled: false
+  - name: 재정경제부 보도자료
+    type: public_api
+    provider: mofe_brief
+    key_env: PFIE_DATA_GO_KR_KEY
+    policy: 공공누리1
+    enabled: false
+
+  # RSS (WDCE에서 확인된 주소)
+  # 한국은행 이용조건(2026-12-02 확인): 링크만 허용, AI 입력은 사전 승인 필요
+  - {name: 한국은행 보도자료, type: rss, url: "https://www.bok.or.kr/portal/bbs/B0000552/news.rss?menuNo=200690", policy: 읽을거리}
+  - {name: 연합뉴스 경제, type: rss, url: "https://www.yna.co.kr/rss/economy.xml", policy: 읽을거리}
+
+  # AI 웹 검색 (이 PC의 Claude Code 구독 로그인 필요, API 키 불필요). 결과는 여러 사이트라 읽을거리.
+  - name: AI 검색 - 예적금 금리·특판
+    type: ai_search
+    policy: 읽을거리
+    queries: ["이번 주 시중은행 저축은행 정기예금 특판 금리", "적금 고금리 특판 출시"]
+    max_results: 8
+  - name: AI 검색 - 세제·연금 제도 변경
+    type: ai_search
+    policy: 읽을거리
+    queries: ["ISA 납입한도 비과세 개편 시행일", "연금저축 IRP 세액공제 변경", "국민연금 제도 개정 수령액"]
+    max_results: 8
+  - name: AI 검색 - 주택연금·예금자보호
+    type: ai_search
+    policy: 읽을거리
+    queries: ["주택연금 월지급금 변경 한국주택금융공사", "예금자보호 한도 제도 변경"]
+    max_results: 6

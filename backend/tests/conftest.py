@@ -41,6 +41,7 @@ def settings(tmp_path):
     s.db_path = tmp_path / "t.db"
     s.report_dir = tmp_path / "reports"
     s.backup_dir = tmp_path / "backups"
+    s.web_sources_path = tmp_path / "no_web_sources.yaml"   # no network in tests
     return s
 
 

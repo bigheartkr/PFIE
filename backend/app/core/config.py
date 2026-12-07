@@ -33,6 +33,7 @@ class Settings:
     emergency_months: int = 12
     stale_after_days: int = 7
     llm_enabled: bool = False
+    web_sources_path: Path = ROOT / "config" / "web_sources.yaml"   # WDCE 소스 설정
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
 
 

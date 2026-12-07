@@ -13,7 +13,7 @@ from ...core.money import fmt_krw
 
 
 def build_daily(*, now: datetime, liquidity: dict | None, alerts: list[dict], source_status: list[dict],
-                changes: list[dict], needs_check: list[str], retirement: list[dict], stale_products: int) -> str:
+                changes: list[dict], needs_check: list[str], retirement: list[dict], stale_products: int, web_items: list[dict] | None = None) -> str:
     k = now.astimezone(KST)
     L = [f"# PFIE 일일 보고서 ({k:%Y-%m-%d %H:%M} KST)", "", "## 오늘 검토할 사항"]
     items = []
@@ -30,7 +30,7 @@ def build_daily(*, now: datetime, liquidity: dict | None, alerts: list[dict], so
     for n in needs_check:
         items.append(f"확인 필요: {n}")
     ok = sum(1 for s in source_status if s["status"] == "SUCCESS")
-    bad = [s for s in source_status if s["status"] != "SUCCESS"]
+    bad = [s for s in source_status if s["status"] not in ("SUCCESS", "DISABLED")]
     items.append(f"데이터 상태: 정상 {ok}개 소스, 실패/부분 {len(bad)}개"
                  + ("; 해당 정보는 최신으로 표시하지 않음." if bad else "."))
     if stale_products:
@@ -55,8 +55,15 @@ def build_daily(*, now: datetime, liquidity: dict | None, alerts: list[dict], so
         for r in retirement:
             L.append(f"- {r['name']}: 최초 부족월 {r.get('first_shortfall_ym') or '없음'}, 미충당 합계 "
                      f"{fmt_krw(r['total_unfunded'])}, 최종 잔액 {fmt_krw(r['end_balance'])} (입력 해시 {r['input_hash'][:8]})")
+    if web_items:
+        L += ["", "## 금융·제도 소식 (WDCE 웹 수집, 제목·링크)"]
+        for w in web_items[:20]:
+            tag = "" if w["ai_allowed"] else " [읽을거리]"
+            L.append(f"- [{w['title']}]({w['url']}) — {w['source_name']}, {(w['published_at'] or '')[:10]}{tag}")
     L += ["", "## 데이터 소스"]
     for s in source_status:
+        if s["status"] == "DISABLED":
+            continue
         L.append(f"- {s['source_id']}: {s['status']}" + (f" — {s['error']}" if s.get("error") else "")
                  + (f" — {s['gap_note']}" if s.get("gap_note") else ""))
     L += ["", "> 이 보고서는 결정론적 계산 결과이며 AI 의견을 포함하지 않는다. 투자 권유가 아니며 실제 가입 조건은 공식 설명서로 확인한다."]

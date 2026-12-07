@@ -10,7 +10,7 @@ Personal Financial Intelligence Engine — 근로소득 기반 자산 형성부�
 ## 빠른 시작
 
 ```bash
-python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+python3.12 -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp .env.example .env                               # API 키는 환경변수로만
 
@@ -42,7 +42,7 @@ python -m pytest           # 인수 테스트 T01~T07 (docs/DEVELOPMENT.md §12)
 ## 구성
 | 영역 | 모듈 |
 |------|------|
-| 수집 | `services/collection`, `providers/financial_data` (finlife, ecos, mock) |
+| 수집 | 공식 API: `services/collection`, `providers/financial_data` (finlife, ecos, mock) · 웹 검색·수집: [WDCE](https://github.com/bigheartkr/WDCE) 엔진 (`services/collection/web.py`, `config/web_sources.yaml`) |
 | 금융 분석 | `services/products` (이자·세후·중도해지·IRR 비교), `services/tax` (시행일 규칙 엔진) |
 | 개인 분석 | `services/ledger` (원장·이체·CSV·대사·가용자금), `services/risk` (보호한도·추천 점수) |
 | 생애 설계 | `services/retirement` (월 단위 100세 시뮬레이션, 주택·국민/주택연금, 유족, 스트레스) |

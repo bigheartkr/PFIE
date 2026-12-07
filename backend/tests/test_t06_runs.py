@@ -64,7 +64,7 @@ def test_crash_then_resume_without_duplicates(conn, settings):
     assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 1
     assert calls == []  # collect step reused, not re-run
     assert conn.execute("SELECT COUNT(*) FROM product_snapshots").fetchone()[0] == snaps
-    assert conn.execute("SELECT COUNT(*) FROM run_steps").fetchone()[0] == 7
+    assert conn.execute("SELECT COUNT(*) FROM run_steps").fetchone()[0] == 8
     assert conn.execute("SELECT COUNT(*) FROM job_lock").fetchone()[0] == 0
 
 
