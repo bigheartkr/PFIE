@@ -72,7 +72,8 @@ def test_collect_policy_dedup_and_ai_boundary(conn):
     assert len(recent_items(conn, "2000-01-01T00:00:00Z")) == 4
 
 
-def test_retention_purge(conn):
+def test_retention_purge(conn, monkeypatch):
+    monkeypatch.setattr("wdce.engine.utcnow", lambda: NOW)  # expires_at이 실제 날짜에 따라 달라지지 않게
     cfg = parse_config(CFG)
     collect_web(conn, cfg, now=NOW, run_id="r1", engine=engine_for(conn, cfg))
     assert purge_expired(conn, NOW + timedelta(days=31)) == 2   # 읽을거리 30일
@@ -90,6 +91,37 @@ def test_runner_step_and_report(conn, settings, tmp_path):
     md = conn.execute("SELECT content_md FROM reports").fetchone()[0]
     assert "WDCE 웹 수집" in md and "[읽을거리]" in md and "wdce:고장: FAILED" in md
     assert get_run(conn, out["run_id"])["steps"][1]["step"] == "collect_web"
+
+
+def _add(conn, source, n, published):
+    conn.execute("INSERT INTO web_items(source_name, url, url_normalized, content_hash, title, published_at, ai_allowed,"
+                 " policy, collected_at) VALUES (?,?,?,?,?,?,0,'읽을거리','2026-12-07T16:00:00Z')",
+                 (source, f"https://{source}/{n}", f"https://{source}/{n}", f"{source}{n}", f"{source} {n}", published))
+
+
+def test_recent_items_balances_sources_and_puts_undated_last(conn):
+    for i in range(40):
+        _add(conn, "뉴스", i, f"2026-12-07T10:{i:02d}:00Z")
+    for i in range(30):
+        _add(conn, "AI검색", i, None)
+    _add(conn, "보도자료", 0, None)
+    _add(conn, "보도자료", 1, "2026-09-01T00:00:00Z")
+    got = recent_items(conn, "2026-12-07T00:00:00Z")
+    count = {s: sum(g["source_name"] == s for g in got) for s in ("뉴스", "AI검색", "보도자료")}
+    assert count == {"뉴스": 9, "AI검색": 9, "보도자료": 2}
+    assert [g["title"] for g in got if g["source_name"] == "보도자료"] == ["보도자료 1", "보도자료 0"]
+    assert next(g for g in got if g["source_name"] == "뉴스")["title"] == "뉴스 39"
+
+
+def test_report_marks_unknown_publish_date_and_uses_kst():
+    from app.services.reporting.daily import build_daily
+    base = {"url": "https://a.example.kr", "ai_allowed": 0, "collected_at": "2026-12-07T16:00:00Z"}
+    md = build_daily(now=NOW, liquidity=None, alerts=[], source_status=[], changes=[], needs_check=[], retirement=[],
+                     stale_products=0, web_items=[
+                         {**base, "source_name": "은행", "title": "국제수지", "published_at": "2026-12-07T23:00:00Z"},
+                         {**base, "source_name": "AI검색", "title": "옛 기사", "published_at": None}])
+    assert "### 은행\n- [국제수지](https://a.example.kr) — 발행 2026-12-08 [읽을거리]" in md
+    assert "### AI검색\n- [옛 기사](https://a.example.kr) — 발행일 미확인, 지난 기사일 수 있음 (수집 2026-12-08)" in md
 
 
 def test_quick_mode_skips_web(conn, settings):

@@ -12,6 +12,10 @@ from ...core.db import tx
 from ...core.money import fmt_krw
 
 
+def _kst_day(iso: str) -> str:
+    return f"{datetime.fromisoformat(iso).astimezone(KST):%Y-%m-%d}"
+
+
 def build_daily(*, now: datetime, liquidity: dict | None, alerts: list[dict], source_status: list[dict],
                 changes: list[dict], needs_check: list[str], retirement: list[dict], stale_products: int, web_items: list[dict] | None = None) -> str:
     k = now.astimezone(KST)
@@ -57,9 +61,16 @@ def build_daily(*, now: datetime, liquidity: dict | None, alerts: list[dict], so
                      f"{fmt_krw(r['total_unfunded'])}, 최종 잔액 {fmt_krw(r['end_balance'])} (입력 해시 {r['input_hash'][:8]})")
     if web_items:
         L += ["", "## 금융·제도 소식 (WDCE 웹 수집, 제목·링크)"]
+        by_source: dict[str, list[dict]] = {}
         for w in web_items[:20]:
-            tag = "" if w["ai_allowed"] else " [읽을거리]"
-            L.append(f"- [{w['title']}]({w['url']}) — {w['source_name']}, {(w['published_at'] or '')[:10]}{tag}")
+            by_source.setdefault(w["source_name"], []).append(w)
+        for name, ws in by_source.items():
+            L += ["", f"### {name}"]
+            for w in ws:
+                tag = "" if w["ai_allowed"] else " [읽을거리]"
+                when = (f"발행 {_kst_day(w['published_at'])}" if w["published_at"]
+                        else f"발행일 미확인, 지난 기사일 수 있음 (수집 {_kst_day(w['collected_at'])})")
+                L.append(f"- [{w['title']}]({w['url']}) — {when}{tag}")
     L += ["", "## 데이터 소스"]
     for s in source_status:
         if s["status"] == "DISABLED":

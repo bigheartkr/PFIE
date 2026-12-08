@@ -116,10 +116,13 @@ def _log(conn, run_id, name, now, status, items=0, dups=0, permanent=None, err=N
                       None if permanent is None else int(permanent), err))
 
 
-def recent_items(conn, since_iso: str, limit: int = 30) -> list[dict]:
+def recent_items(conn, since_iso: str, limit: int = 20) -> list[dict]:
+    """소스마다 번갈아 뽑아 한 소스로 쏠리지 않게 한다. 소스 안에서는 최신순, 발행일 미확인은 뒤로."""
     return [dict(r) for r in conn.execute(
-        "SELECT source_name, title, url, published_at, ai_allowed, policy FROM web_items WHERE collected_at>=? "
-        "ORDER BY COALESCE(published_at, collected_at) DESC LIMIT ?", (since_iso, limit))]
+        "SELECT source_name, title, url, published_at, collected_at, ai_allowed, policy FROM ("
+        " SELECT *, ROW_NUMBER() OVER (PARTITION BY source_name"
+        "  ORDER BY published_at IS NULL, published_at DESC, id) AS rn FROM web_items WHERE collected_at>=?)"
+        " ORDER BY rn, published_at IS NULL, published_at DESC, id LIMIT ?", (since_iso, limit))]
 
 
 def public_docs_for_ai(conn, since_iso: str, limit: int = 20) -> list[PublicDocument]:
