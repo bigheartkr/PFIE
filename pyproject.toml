@@ -6,8 +6,8 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "pydantic>=2.6", "PyYAML>=6.0",
     "tzdata; sys_platform == 'win32'",  # Windows에는 시간대 DB가 없어 ZoneInfo(Asia/Seoul)에 필요
-    # 웹 검색·수집 엔진. 태그가 생기면 태그로 고정(@v0.5.0). 지금은 커밋으로 고정.
-    "wdce @ git+https://github.com/bigheartkr/WDCE@b82042bbc65f33fa7b729ad1a9ca44f917ffd582",
+    # 웹 검색·수집 엔진. 태그가 생기면 태그로 고정(@v0.5.1). 지금은 커밋으로 고정.
+    "wdce @ git+https://github.com/bigheartkr/WDCE@e7d0af6dbf4bcced243ec2b1464213036abb32e1",
 ]
 
 [project.optional-dependencies]
